@@ -1,76 +1,66 @@
+import { useState } from 'react';
+import Login from './Login';
+import UserDetail from './UserDetail';
+import UserForm from './UserForm';
+import UserList from './UserList';
+import type { UserDetail as UserDetailType } from './types';
+import { formatRoles } from './utils';
 
-import { useEffect, useState } from 'react'
-import { Login } from './Login'
-import type { UserDetail } from './types'
-import { UserList } from './UserList'
+const TOKEN_KEY = 'token';
 
 export default function App() {
-  //bajo capot
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem('token'),
-  )
-  const [me, setMe] = useState<UserDetail | null>(null)
+  const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY));
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedUser, setSelectedUser] = useState<UserDetailType | null>(null);
+  const [refreshTrigger, setRefreshTrigger] = useState<number>(0);
 
-  function handleLogout() {
-    localStorage.removeItem('token')
-    setToken(null)
-    setMe(null)
-  }
+  const handleLoginSuccess = (newToken: string) => {
+    localStorage.setItem(TOKEN_KEY, newToken);
+    setToken(newToken);
+  };
 
-  useEffect(() => {
-    if (!token) return
+  const handleLogout = () => {
+    localStorage.removeItem(TOKEN_KEY);
+    setToken(null);
+    setSelectedId(null);
+    setSelectedUser(null);
+  };
 
-    async function fetchMe() {
-      const meRes = await fetch(`${import.meta.env.VITE_API_URL}/user/me/id`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      if (!meRes.ok) {
-        handleLogout()
-        return
-      }
-      const { id }: { id: number } = await meRes.json()
-
-      const resUser = await fetch(
-        `${import.meta.env.VITE_API_URL}/user/${id}`,
-        {
-          headers: { Authorization: `Bearer ${token}` },
-        },
-      )
-      if (!resUser.ok) {
-        handleLogout()
-        return
-      }
-      const userData: UserDetail = await resUser.json()
-      setMe(userData)
-    }
-
-    fetchMe()
-  }, [token])
-
-
-  //carroceria
   if (!token) {
-    return <Login onLogin={setToken} />
+    return <Login onLoginSuccess={handleLoginSuccess} />;
   }
 
-  const rolesText =
-    me && me.roles.length > 0
-      ? me.roles.map((r) => r.name).join(', ')
-      : 'Sin roles'
+  const currentRolesLabel =
+    selectedUser?.roles && selectedUser.roles.length > 0
+      ? formatRoles(selectedUser.roles)
+      : 'ADMIN';
 
   return (
-    <>
-      <header>
-        <strong>Panel de usuarios</strong>
-        <h1>
-          Hola, {me ? `${me.name} (${rolesText})` : '...'}
-        </h1>
-        <button type="button" onClick={handleLogout}>
-          Cerrar sesion
-        </button>
+    <main className="container">
+      <header className="header">
+        <div>
+          <h1>Práctica 5 — Alta de Usuario</h1>
+          <p>Hola, Martina ({currentRolesLabel})</p>
+        </div>
+        <div className="header-actions">
+          <button type="button" className="secondary" onClick={handleLogout}>
+            Cerrar sesión
+          </button>
+        </div>
       </header>
-      <main>
-        <UserList token={token} />
-      </main>
-    </>
-  )
+
+      <div className="grid">
+        <UserList
+          token={token}
+          refreshTrigger={refreshTrigger}
+          onSelectUser={setSelectedId}
+        />
+
+        <div>
+          <UserDetail token={token} selectedId={selectedId} onUserLoaded={setSelectedUser} />
+          <UserForm token={token} onUserCreated={() => setRefreshTrigger((n) => n + 1)} />
+        </div>
+      </div>
+    </main>
+  );
 }

@@ -1,114 +1,86 @@
-import { useEffect, useState } from 'react'
-import type { FormEvent } from 'react'
-import type { UserDetail, UserSummary } from './types'
-import { UserForm } from './UserForm'
+import { useCallback, useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
+import type { UserSummary } from './types';
+import { parseErrorDetail } from './utils';
+
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 
 interface UserListProps {
-  token: string
+  token: string;
+  refreshTrigger: number;
+  onSelectUser: (id: number) => void;
 }
 
-export function UserList({ token }: UserListProps) {
-  const [users, setUsers] = useState<UserSummary[]>([])
-  const [search, setSearch] = useState('')
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [selectedId, setSelectedId] = useState<number | null>(null)
-  const [selectedUser, setSelectedUser] = useState<UserDetail | null>(null)
+export default function UserList({ token, refreshTrigger, onSelectUser }: UserListProps) {
+  const [users, setUsers] = useState<UserSummary[]>([]);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState<string>('');
 
-  async function fetchUsers(url: string) {
-    setLoading(true)
-    setError(null)
+  const authHeaders = { Authorization: `Bearer ${token}` };
 
+  const loadAllUsers = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
-      const response = await fetch(url, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-
-      if (!response.ok) {
-        const data = await response.json().catch(() => null)
-        setError(data?.detail ?? 'Error al cargar los usuarios')
-        return
-      }
-
-      const data: UserSummary[] = await response.json()
-      setUsers(data)
-    } catch {
-      setError('No se pudo conectar con el servidor')
+      const res = await fetch(`${API_URL}/user`, { headers: authHeaders });
+      if (!res.ok) throw new Error(await parseErrorDetail(res));
+      const data: UserSummary[] = await res.json();
+      setUsers(data);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Error inesperado');
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
-  }
-
-  function loadAll() {
-    fetchUsers(`${import.meta.env.VITE_API_URL}/user`)
-  }
+  }, [token]);
 
   useEffect(() => {
-    loadAll()
-  }, [token])
+    void loadAllUsers();
+  }, [loadAllUsers, refreshTrigger]);
 
-  useEffect(() => {
-    if (selectedId === null) {
-      setSelectedUser(null)
-      return
+  const handleSearch = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      await loadAllUsers();
+      return;
     }
 
-    async function fetchUserDetail() {
-      const response = await fetch(
-        `${import.meta.env.VITE_API_URL}/user/${selectedId}`,
-        {
-          headers: { Authorization: `Bearer ${token}` },
-        },
-      )
-      if (!response.ok) return
-      const data: UserDetail = await response.json()
-      setSelectedUser(data)
+    setLoading(true);
+    setError(null);
+    try {
+      const encoded = encodeURIComponent(trimmed);
+      const res = await fetch(`${API_URL}/user/search/${encoded}`, {
+        headers: authHeaders,
+      });
+      if (!res.ok) throw new Error(await parseErrorDetail(res));
+      const data: UserSummary[] = await res.json();
+      setUsers(data);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Error al buscar usuarios');
+    } finally {
+      setLoading(false);
     }
+  };
 
-    fetchUserDetail()
-  }, [selectedId, token])
-
-  function handleSearch(event: FormEvent) {
-    event.preventDefault()
-    setSelectedId(null)
-
-    const query = search.trim()
-    if (query === '') {
-      loadAll()
-      return
-    }
-
-    fetchUsers(
-      `${import.meta.env.VITE_API_URL}/user/search/${encodeURIComponent(query)}`,
-    )
-  }
-
-  function handleClear() {
-    setSearch('')
-    setSelectedId(null)
-    loadAll()
-  }
-
-  function handleUserCreated() {
-    setSearch('')
-    loadAll()
-  }
+  const handleClear = async () => {
+    setSearchQuery('');
+    await loadAllUsers();
+  };
 
   return (
-    <div>
-      <h1>Usuarios</h1>
+    <section className="card">
+      <h2>Usuarios</h2>
 
-      <UserForm token={token} onUserCreated={handleUserCreated} />
-
-      <form onSubmit={handleSearch}>
+      <form onSubmit={handleSearch} className="toolbar">
         <input
           type="text"
-          placeholder="Buscar por nombre..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Buscar por nombre (ej. ma)"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
         />
         <button type="submit">Buscar</button>
-        <button type="button" onClick={handleClear}>
+        <button type="button" className="secondary" onClick={handleClear}>
           Limpiar
         </button>
       </form>
@@ -116,35 +88,25 @@ export function UserList({ token }: UserListProps) {
       {loading ? (
         <p>Cargando...</p>
       ) : error ? (
-        <p>{error}</p>
+        <div className="error-box">{error}</div>
       ) : users.length === 0 ? (
-        <p>No se encontraron usuarios</p>
+        <p>No se encontraron usuarios.</p>
       ) : (
-        <ul>
-          {users.map((user) => (
-            <li key={user.id}>
-              <button type="button" onClick={() => setSelectedId(user.id)}>
-                {user.name}
+        <ul className="user-list">
+          {users.map((u) => (
+            <li key={u.id} className="user-item">
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => onSelectUser(u.id)}
+              >
+                {u.name}
               </button>
+              <span>#{u.id}</span>
             </li>
           ))}
         </ul>
       )}
-
-      {selectedUser && (
-        <div>
-          <h2>{selectedUser.name}</h2>
-          <p>Email: {selectedUser.email}</p>
-          <p>Edad: {selectedUser.age}</p>
-          <p>País: {selectedUser.country?.name ?? 'Sin país'}</p>
-          <p>
-            Roles:{' '}
-            {selectedUser.roles.length > 0
-              ? selectedUser.roles.map((r) => r.name).join(', ')
-              : 'Sin roles'}
-          </p>
-        </div>
-      )}
-    </div>
-  )
+    </section>
+  );
 }

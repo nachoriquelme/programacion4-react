@@ -1,101 +1,144 @@
-import { useState } from 'react'
-import type { FormEvent } from 'react'
+import { useState } from 'react';
+import type { FormEvent } from 'react';
+import type { CreateUserPayload } from './types';
+
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 
 interface UserFormProps {
-  token: string
-  onUserCreated: () => void
+  token: string;
+  onUserCreated: () => void;
 }
 
-export function UserForm({ token, onUserCreated }: UserFormProps) {
-  const [name, setName] = useState('')
-  const [age, setAge] = useState('')
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [countryId, setCountryId] = useState('1')
-  const [message, setMessage] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+export default function UserForm({ token, onUserCreated }: UserFormProps) {
+  const [name, setName] = useState<string>('');
+  const [age, setAge] = useState<string>('');
+  const [email, setEmail] = useState<string>('');
+  const [password, setPassword] = useState<string>('');
+  const [countryId, setCountryId] = useState<string>('1');
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState<boolean>(false);
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault()
-    setMessage(null)
-    setError(null)
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setMessage(null);
+    setError(null);
+    setSubmitting(true);
 
-    const response = await fetch(`${import.meta.env.VITE_API_URL}/user`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        name,
-        age: Number(age),
-        email,
-        password,
-        country_id: Number(countryId),
-      }),
-    })
+    const payload: CreateUserPayload = {
+      name: name.trim(),
+      age: Number(age),
+      email: email.trim(),
+      password,
+      country_id: Number(countryId),
+    };
 
-    const data = await response.json().catch(() => null)
+    try {
+      const res = await fetch(`${API_URL}/user`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        const msg =
+          typeof data?.detail === 'string'
+            ? data.detail
+            : data?.detail
+              ? JSON.stringify(data.detail)
+              : `Error HTTP ${res.status}`;
+        throw new Error(msg);
+      }
 
-    if (!response.ok) {
-      setError(data?.detail ?? 'Error al crear usuario')
-      return
+      const apiMsg =
+        typeof data === 'string'
+          ? data
+          : data?.message ?? JSON.stringify(data);
+      setMessage(apiMsg);
+      setName('');
+      setAge('');
+      setEmail('');
+      setPassword('');
+      setCountryId('1');
+      onUserCreated();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Error al crear usuario');
+    } finally {
+      setSubmitting(false);
     }
-
-    setMessage(data?.msg ?? 'Usuario creado')
-    setName('')
-    setAge('')
-    setEmail('')
-    setPassword('')
-    setCountryId('1')
-    onUserCreated()
-  }
+  };
 
   return (
-    <section>
-      <h2>Alta de usuario</h2>
+    <section className="card">
+      <h2>Alta de Usuario</h2>
       <form onSubmit={handleSubmit}>
-        <input
-          type="text"
-          placeholder="Nombre"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          required
-        />
-        <input
-          type="number"
-          placeholder="Edad"
-          value={age}
-          onChange={(e) => setAge(e.target.value)}
-          required
-        />
-        <input
-          type="email"
-          placeholder="Email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          required
-        />
-        <input
-          type="password"
-          placeholder="Contraseña"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          minLength={4}
-          required
-        />
-        <select
-          value={countryId}
-          onChange={(e) => setCountryId(e.target.value)}
-        >
-          <option value="1">Argentina</option>
-          <option value="2">Brasil</option>
-        </select>
-        <button type="submit">Crear</button>
+        <div className="form-group">
+          <label htmlFor="create-name">Nombre</label>
+          <input
+            id="create-name"
+            type="text"
+            required
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </div>
+
+        <div className="form-group">
+          <label htmlFor="create-age">Edad</label>
+          <input
+            id="create-age"
+            type="number"
+            required
+            value={age}
+            onChange={(e) => setAge(e.target.value)}
+          />
+        </div>
+
+        <div className="form-group">
+          <label htmlFor="create-email">Email</label>
+          <input
+            id="create-email"
+            type="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        </div>
+
+        <div className="form-group">
+          <label htmlFor="create-password">Contraseña</label>
+          <input
+            id="create-password"
+            type="password"
+            minLength={4}
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </div>
+
+        <div className="form-group">
+          <label htmlFor="create-country">País</label>
+          <select
+            id="create-country"
+            value={countryId}
+            onChange={(e) => setCountryId(e.target.value)}
+          >
+            <option value="1">Argentina</option>
+            <option value="2">Brasil</option>
+          </select>
+        </div>
+
+        <button type="submit" disabled={submitting}>
+          {submitting ? 'Enviando...' : 'Crear usuario'}
+        </button>
       </form>
 
-      {message && <p>{message}</p>}
-      {error && <p>{error}</p>}
+      {message && <div className="status-msg">{message}</div>}
+      {error && <div className="error-box">{error}</div>}
     </section>
-  )
+  );
 }

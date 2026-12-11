@@ -1,206 +1,162 @@
-import { useEffect, useState } from 'react'
-import type { FormEvent } from 'react'
-import type { UserDetail, UserSummary } from './types'
-import { UserForm } from './UserForm'
+import { useCallback, useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
+import type { UserSummary } from './types';
+import { parseErrorDetail } from './utils';
+
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 
 interface UserListProps {
-  token: string
+  token: string;
+  soloMayores: boolean;
+  refreshTrigger: number;
+  selectedId: number | null;
+  onSelectUser: (id: number) => void;
+  onUserDeleted: (id: number) => void;
 }
 
-export function UserList({ token }: UserListProps) {
-  const [users, setUsers] = useState<UserSummary[]>([])
-  const [search, setSearch] = useState('')
-  const [onlyAdults, setOnlyAdults] = useState(false)
-  const [loading, setLoading] = useState(true)
-  const [actionError, setActionError] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [deleteError, setDeleteError] = useState<string | null>(null)
-  const [selectedId, setSelectedId] = useState<number | null>(null)
-  const [selectedUser, setSelectedUser] = useState<UserDetail | null>(null)
+export default function UserList({
+  token,
+  soloMayores,
+  refreshTrigger,
+  selectedId,
+  onSelectUser,
+  onUserDeleted,
+}: UserListProps) {
+  const [users, setUsers] = useState<UserSummary[]>([]);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [deleteMessage, setDeleteMessage] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  async function fetchUsers(url: string) {
-    setLoading(true)
-    setError(null)
-    setActionError(null)
+  const authHeaders = { Authorization: `Bearer ${token}` };
+
+  const loadUsers = useCallback(async (onlyAdults: boolean) => {
+    setLoading(true);
+    setError(null);
+    const endpoint = onlyAdults ? `${API_URL}/user_mayores` : `${API_URL}/user`;
+    try {
+      const res = await fetch(endpoint, { headers: authHeaders });
+      if (!res.ok) throw new Error(await parseErrorDetail(res));
+      const data: UserSummary[] = await res.json();
+      setUsers(data);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Error inesperado');
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    setSearchQuery('');
+    void loadUsers(soloMayores);
+  }, [loadUsers, soloMayores, refreshTrigger]);
+
+  const handleSearch = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      await loadUsers(soloMayores);
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    try {
+      const encoded = encodeURIComponent(trimmed);
+      const res = await fetch(`${API_URL}/user/search/${encoded}`, {
+        headers: authHeaders,
+      });
+      if (!res.ok) throw new Error(await parseErrorDetail(res));
+      const data: UserSummary[] = await res.json();
+      setUsers(data);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Error al buscar usuarios');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleClear = async () => {
+    setSearchQuery('');
+    await loadUsers(soloMayores);
+  };
+
+  const handleDeleteUser = async (user: UserSummary) => {
+    setDeleteMessage(null);
+    setDeleteError(null);
+
+    const confirmed = window.confirm(`¿Seguro que querés borrar a ${user.name} (#${user.id})?`);
+    if (!confirmed) return;
 
     try {
-      const response = await fetch(url, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-
-      if (!response.ok) {
-        const data = await response.json().catch(() => null)
-        setError(data?.detail ?? 'Error al cargar los usuarios')
-        return
-      }
-
-      const data: UserSummary[] = await response.json()
-      setUsers(data)
-    } catch {
-      setError('No se pudo conectar con el servidor')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  function loadList(adults: boolean) {
-    const endpoint = adults ? '/user_mayores' : '/user'
-    fetchUsers(`${import.meta.env.VITE_API_URL}${endpoint}`)
-  }
-
-  useEffect(() => {
-    loadList(onlyAdults)
-  }, [token])
-
-  useEffect(() => {
-    if (selectedId === null) {
-      setSelectedUser(null)
-      return
-    }
-
-    async function fetchUserDetail() {
-      const response = await fetch(
-        `${import.meta.env.VITE_API_URL}/user/${selectedId}`,
-        {
-          headers: { Authorization: `Bearer ${token}` },
-        },
-      )
-      if (!response.ok) return
-      const data: UserDetail = await response.json()
-      setSelectedUser(data)
-    }
-
-    fetchUserDetail()
-  }, [selectedId, token])
-
-  function handleSearch(event: FormEvent) {
-    event.preventDefault()
-    setSelectedId(null)
-
-    const query = search.trim()
-    if (query === '') {
-      loadList(onlyAdults)
-      return
-    }
-
-    setOnlyAdults(false)
-    fetchUsers(
-      `${import.meta.env.VITE_API_URL}/user/search/${encodeURIComponent(query)}`,
-    )
-  }
-
-  function handleClear() {
-    setSearch('')
-    setOnlyAdults(false)
-    setSelectedId(null)
-    loadList(false)
-  }
-
-  function handleToggleAdults() {
-    const next = !onlyAdults
-    setOnlyAdults(next)
-    setSearch('')
-    setSelectedId(null)
-    loadList(next)
-  }
-
-  async function handleDelete(user: UserSummary) {
-    setDeleteError(null)
-
-    if (!window.confirm(`¿Seguro que querés borrar a ${user.name}?`)) {
-      return
-    }
-
-    const response = await fetch(
-      `${import.meta.env.VITE_API_URL}/user/${user.id}`,
-      {
+      const res = await fetch(`${API_URL}/user/${user.id}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
-      },
-    )
+        headers: authHeaders,
+      });
+      if (!res.ok) throw new Error(await parseErrorDetail(res));
 
-    if (!response.ok) {
-      const data = await response.json().catch(() => null)
-      setActionError(data?.detail ?? 'Error al borrar el usuario')
-      return
+      setUsers((prev) => prev.filter((item) => item.id !== user.id));
+      if (selectedId === user.id) {
+        onUserDeleted(user.id);
+      }
+      setDeleteMessage(`Usuario ${user.name} eliminado correctamente.`);
+    } catch (err: unknown) {
+      setDeleteError(err instanceof Error ? err.message : 'Error al borrar usuario');
     }
-
-    setUsers(users.filter((u) => u.id !== user.id))
-    if (selectedId === user.id) {
-      setSelectedId(null)
-    }
-  }
-
-  function handleUserCreated() {
-    setSearch('')
-    loadList(onlyAdults)
-  }
+  };
 
   return (
-    <div>
-      <h1>Usuarios</h1>
+    <section className="card">
+      <h2>Usuarios ({soloMayores ? 'Solo mayores' : 'Todos'})</h2>
 
-      <UserForm token={token} onUserCreated={handleUserCreated} />
+      {deleteMessage && <div className="status-msg">{deleteMessage}</div>}
+      {deleteError && <div className="error-box">{deleteError}</div>}
 
-      <form onSubmit={handleSearch}>
+      <form onSubmit={handleSearch} className="toolbar">
         <input
           type="text"
-          placeholder="Buscar por nombre..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Buscar por nombre (ej. ma)"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
         />
         <button type="submit">Buscar</button>
-        <button type="button" onClick={handleClear}>
+        <button type="button" className="secondary" onClick={handleClear}>
           Limpiar
         </button>
       </form>
 
-      <button type="button" onClick={handleToggleAdults}>
-        {onlyAdults ? 'Todos' : 'Solo mayores'}
-      </button>
-
-      {actionError && <p>{actionError}</p>}
-
       {loading ? (
         <p>Cargando...</p>
       ) : error ? (
-        <p>{error}</p>
+        <div className="error-box">{error}</div>
       ) : users.length === 0 ? (
-        <p>No se encontraron usuarios</p>
+        <p>No se encontraron usuarios.</p>
       ) : (
-        <ul>
-          {users.map((user) => (
-            <li
-              key={user.id}
-              style={{ display: 'flex', gap: '8px', alignItems: 'center' }}
-            >
-              <button type="button" onClick={() => setSelectedId(user.id)}>
-                {user.name}
-              </button>
-              <button type="button" onClick={() => handleDelete(user)}>
+        <ul className="user-list">
+          {users.map((u) => (
+            <li key={u.id} className="user-item">
+              <div>
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => onSelectUser(u.id)}
+                >
+                  {u.name}
+                </button>{' '}
+                <span>#{u.id}</span>
+              </div>
+              <button
+                type="button"
+                className="danger"
+                onClick={() => void handleDeleteUser(u)}
+              >
                 Borrar
               </button>
             </li>
           ))}
         </ul>
       )}
-
-      {deleteError} && <p>{deleteError}</p>
-
-      {selectedUser && (
-        <div>
-          <h2>{selectedUser.name}</h2>
-          <p>Email: {selectedUser.email}</p>
-          <p>Edad: {selectedUser.age}</p>
-          <p>País: {selectedUser.country?.name ?? 'Sin país'}</p>
-          <p>
-            Roles:{' '}
-            {selectedUser.roles.length > 0
-              ? selectedUser.roles.map((r) => r.name).join(', ')
-              : 'Sin roles'}
-          </p>
-        </div>
-      )}
-    </div>
-  )
+    </section>
+  );
 }

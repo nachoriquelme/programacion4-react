@@ -1,66 +1,44 @@
-import { useEffect, useState } from 'react'
-import { Login } from './Login'
-import type { UserDetail } from './types'
-import { UserList } from './UserList'
+import { useState } from 'react';
+import Login from './Login';
+import UserDetail from './UserDetail';
+import UserList from './UserList';
+
+const TOKEN_KEY = 'token';
 
 export default function App() {
-  //bajo capot
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem('token'),
-  )
-  const [me, setMe] = useState<UserDetail | null>(null)
+  const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY));
+  const [selectedId, setSelectedId] = useState<number | null>(null);
 
-  function handleLogout() {
-    localStorage.removeItem('token')
-    setToken(null)
-    setMe(null)
-  }
+  const handleLoginSuccess = (newToken: string) => {
+    localStorage.setItem(TOKEN_KEY, newToken);
+    setToken(newToken);
+  };
 
-  useEffect(() => {
-    if (!token) return
-
-    async function fetchMe() {
-      const meRes = await fetch(`${import.meta.env.VITE_API_URL}/user/me/id`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      if (!meRes.ok) {
-        handleLogout()
-        return
-      }
-      const { id }: { id: number } = await meRes.json()
-
-      const resUser = await fetch(
-        `${import.meta.env.VITE_API_URL}/user/${id}`,
-        {
-          headers: { Authorization: `Bearer ${token}` },
-        },
-      )
-      if (!resUser.ok) {
-        handleLogout()
-        return
-      }
-      const userData: UserDetail = await resUser.json()
-      setMe(userData)
-    }
-
-    fetchMe()
-  }, [token])
+  const handleLogout = () => {
+    localStorage.removeItem(TOKEN_KEY);
+    setToken(null);
+    setSelectedId(null);
+  };
 
   if (!token) {
-    return <Login onLogin={setToken} />
+    return <Login onLoginSuccess={handleLoginSuccess} />;
   }
 
   return (
-    <>
-      <header>
-        <strong>Panel de usuarios</strong>
-        <h1>Hola, {me ? me.name : '...'}</h1>
-        <button type="button" onClick={handleLogout}>
-          Cerrar sesion
-        </button>
+    <main className="container">
+      <header className="header">
+        <h1>Práctica 3 — Buscar por Nombre</h1>
+        <div className="header-actions">
+          <button type="button" className="secondary" onClick={handleLogout}>
+            Cerrar sesión
+          </button>
+        </div>
       </header>
-      <main>
-        <UserList token={token} />
-      </main>
-    </>
-  )
+
+      <div className="grid">
+        <UserList token={token} onSelectUser={setSelectedId} />
+        <UserDetail token={token} selectedId={selectedId} />
+      </div>
+    </main>
+  );
 }

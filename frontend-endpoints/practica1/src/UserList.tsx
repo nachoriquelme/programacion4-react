@@ -1,77 +1,42 @@
-import { useEffect, useState } from 'react'
-import type { UserDetail, UserSummary } from './types'
+import { useEffect, useState } from 'react';
+import type { UserSummary } from './types';
+
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 
 interface UserListProps {
-  token: string
+  token: string;
+  onSelectUser: (id: number) => void;
 }
 
-export function UserList({ token }: UserListProps) {
-  const [users, setUsers] = useState<UserSummary[]>([])
-  const [selectedId, setSelectedId] = useState<number | null>(null)
-  const [selectedUser, setSelectedUser] = useState<UserDetail | null>(null)
+export default function UserList({ token, onSelectUser }: UserListProps) {
+  const [users, setUsers] = useState<UserSummary[]>([]);
 
   useEffect(() => {
-    async function fetchUsers() {
-      const response = await fetch(`${import.meta.env.VITE_API_URL}/user`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      if (!response.ok) return
-      const data: UserSummary[] = await response.json()
-      setUsers(data)
-    }
-
-    fetchUsers()
-  }, [token])
-
-  useEffect(() => {
-    if (selectedId === null) {
-      setSelectedUser(null)
-      return
-    }
-
-    async function fetchUserDetail() {
-      const response = await fetch(
-        `${import.meta.env.VITE_API_URL}/user/${selectedId}`,
-        {
-          headers: { Authorization: `Bearer ${token}` },
-        },
-      )
-      if (!response.ok) return
-      const data: UserDetail = await response.json()
-      setSelectedUser(data)
-    }
-
-    fetchUserDetail()
-  }, [selectedId, token])
+    fetch(`${API_URL}/user`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((res) => res.json())
+      .then((data: UserSummary[]) => setUsers(data))
+      .catch((err) => console.error('Error al cargar usuarios:', err));
+  }, [token]);
 
   return (
-    <div>
-      <h1>Usuarios</h1>
-
-      <ul>
-        {users.map((user) => (
-          <li key={user.id}>
-            <button type="button" onClick={() => setSelectedId(user.id)}>
-              {user.name}
+    <section className="card">
+      <h2>Usuarios</h2>
+      <ul className="user-list">
+        {users.map((u) => (
+          <li key={u.id} className="user-item">
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => onSelectUser(u.id)}
+            >
+              {u.name}
             </button>
+            <span>#{u.id}</span>
           </li>
         ))}
       </ul>
-
-      {selectedUser && (
-        <div>
-          <h2>{selectedUser.name}</h2>
-          <p>Email: {selectedUser.email}</p>
-          <p>Edad: {selectedUser.age}</p>
-          <p>País: {selectedUser.country?.name ?? 'Sin país'}</p>
-          <p>
-            Roles:{' '}
-            {selectedUser.roles.length > 0
-              ? selectedUser.roles.map((r) => r.name).join(', ')
-              : 'Sin roles'}
-          </p>
-        </div>
-      )}
-    </div>
-  )
+    </section>
+  );
 }
